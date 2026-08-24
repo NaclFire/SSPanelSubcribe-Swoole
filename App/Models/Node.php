@@ -149,10 +149,7 @@ class Node extends Models
 //        printf('getTUICItem' . PHP_EOL);
         $explode = explode(';', $this->server);
         $return_array['type'] = 'tuic';
-        $return_array['server'] = $explode[0];
-        $return_array['port'] = (int)$explode[1];
-        $return_array['name'] = $this->name;
-        $return_array['uuid'] = $user->uuid;
+        $return_array = $this->getReturn_array($explode, $return_array, $user);
         $passwdArray = explode(':', $user->passwd);
         if ($this->method === '2022-blake3-aes-128-gcm') {
             $password = $passwdArray[0];
@@ -166,15 +163,11 @@ class Node extends Models
         return $return_array;
     }
 
-    public function getAnyTLSItem(User $user, int $mu_port = 0, int $relay_rule_id = 0, int $is_ss = 0, bool $emoji = false):array
+    public function getAnyTLSItem(User $user, int $mu_port = 0, int $relay_rule_id = 0, int $is_ss = 0, bool $emoji = false): array
     {
-        $explode = explode(';', $this->server);
         $return_array['type'] = 'anytls';
-        $return_array['server'] = $explode[0];
-        $return_array['port'] = (int)$explode[1];
-        $return_array['name'] = $this->name;
-        $return_array['uuid'] = $user->uuid;
-        return $return_array;
+        $explode = explode(';', $this->server);
+        return $this->getReturn_array($explode, $return_array, $user);
     }
 
     public function getServerKey($timestamp, $length)
@@ -281,5 +274,27 @@ class Node extends Models
             $item['host'] = $opt['address'];
         }
         return $item;
+    }
+
+    /**
+     * @param $explode
+     * @param array $return_array
+     * @param User $user
+     * @return array
+     */
+    public function getReturn_array($explode, array $return_array, User $user): array
+    {
+        $item = Tools::parse_args($explode[2]);
+        if (isset($item['server'])) {
+            // 节点开启中转，返回中转的地址和端口
+            $return_array['server'] = $item['server'];
+            $return_array['port'] = (int)$item['outside_port'];
+        } else {
+            $return_array['server'] = $explode[0];
+            $return_array['port'] = (int)$explode[1];
+        }
+        $return_array['name'] = $this->name;
+        $return_array['uuid'] = $user->uuid;
+        return $return_array;
     }
 }
