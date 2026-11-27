@@ -55,6 +55,11 @@ return [
         // 订阅记录
         'Log'      => false,
 
+        // 可信反向代理/中转 IP 或 CIDR。
+        // 只有来自这些地址的请求，才会采信 X-Real-IP / X-Forwarded-For。
+        // 例如：['1.2.3.4', '5.6.7.8', '10.0.0.0/8']
+        'trustedProxies' => [],
+
         // 合并订阅
         'mergeSub' => true,
 

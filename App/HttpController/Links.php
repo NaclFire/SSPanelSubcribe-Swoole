@@ -378,6 +378,9 @@ class Links extends Controller
 
     /**
      * 取得客户端 IP
+     *
+     * 默认取 TCP 连接的对端 IP；只有当对端在 SUB.trustedProxies 中时，
+     * 才采信反向代理写入的 X-Real-IP / X-Forwarded-For。
      */
     public function getRemoteIP(): string
     {
@@ -386,6 +389,106 @@ class Links extends Controller
             ->connection_info(
                 $this->request()->getSwooleRequest()->fd
             );
-        return $info['remote_ip'];
+        $peerIp = (string)($info['remote_ip'] ?? '');
+
+        $trustedProxies = Config::getInstance()->getConf('SUB.trustedProxies', []);
+        if (!is_array($trustedProxies)) {
+            $trustedProxies = [];
+        }
+        if (!$this->isTrustedProxy($peerIp, $trustedProxies)) {
+            return $peerIp;
+        }
+
+        $headers = array_change_key_case($this->request()->getHeaders());
+        $realIp = $headers['x-real-ip'] ?? '';
+        if (is_array($realIp)) {
+            $realIp = $realIp[0] ?? '';
+        }
+        $realIp = trim((string)$realIp);
+        if (filter_var($realIp, FILTER_VALIDATE_IP)) {
+            return $realIp;
+        }
+
+        $forwardedFor = $headers['x-forwarded-for'] ?? [];
+        if (!is_array($forwardedFor)) {
+            $forwardedFor = [$forwardedFor];
+        }
+        $ips = [];
+        foreach ($forwardedFor as $line) {
+            foreach (explode(',', (string)$line) as $ip) {
+                $ip = trim($ip);
+                if ($ip !== '') {
+                    $ips[] = $ip;
+                }
+            }
+        }
+
+        // 从右往左跳过可信代理，取第一个不可信地址
+        for ($i = count($ips) - 1; $i >= 0; $i--) {
+            $ip = $ips[$i];
+            if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+                continue;
+            }
+            if ($this->isTrustedProxy($ip, $trustedProxies)) {
+                continue;
+            }
+            return $ip;
+        }
+
+        return $peerIp;
+    }
+
+    /**
+     * 判断 IP 是否属于可信代理（支持单 IP 与 CIDR）
+     */
+    private function isTrustedProxy(string $ip, array $trustedProxies): bool
+    {
+        $ipBin = @inet_pton($ip);
+        if ($ipBin === false) {
+            return false;
+        }
+
+        foreach ($trustedProxies as $proxy) {
+            $proxy = trim((string)$proxy);
+            if ($proxy === '') {
+                continue;
+            }
+
+            if (strpos($proxy, '/') === false) {
+                if ($ip === $proxy) {
+                    return true;
+                }
+                continue;
+            }
+
+            list($network, $bits) = explode('/', $proxy, 2);
+            $network = trim($network);
+            $networkBin = @inet_pton($network);
+            if ($networkBin === false || strlen($networkBin) !== strlen($ipBin)) {
+                continue;
+            }
+
+            $bits = (int)$bits;
+            $maxBits = strlen($ipBin) * 8;
+            if ($bits < 0 || $bits > $maxBits) {
+                continue;
+            }
+
+            $fullBytes = intdiv($bits, 8);
+            $remainingBits = $bits % 8;
+            if ($fullBytes > 0 && substr($ipBin, 0, $fullBytes) !== substr($networkBin, 0, $fullBytes)) {
+                continue;
+            }
+            if ($remainingBits > 0) {
+                $mask = (0xFF << (8 - $remainingBits)) & 0xFF;
+                if ((ord($ipBin[$fullBytes]) & $mask) !== (ord($networkBin[$fullBytes]) & $mask)) {
+                    continue;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 }
